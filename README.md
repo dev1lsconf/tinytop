@@ -236,7 +236,7 @@ port = 443
 
 ## Contribución y release
 
-- Guía: [CONTRIBUTING.md](CONTRIBUTING.md). `ROADMAP.md` se mantiene local como guía de trabajo.
+- Guía: [CONTRIBUTING.md](CONTRIBUTING.md). Los roadmaps se mantienen localmente (no versionados).
 - Releases y artefactos: [GitHub Releases](https://github.com/dev1lsconf/tinytop/releases) — tarballs Linux (x86_64, aarch64, musl) y *BSD (`.tar.gz` + `.sha256`), paquetes nativos **.deb/.rpm** (x86_64) e imagen `ghcr.io/dev1lsconf/tinytop` (multi-arch amd64/arm64).
 - Plantillas y notas de empaquetado: [`packaging/`](packaging/README.md) (Homebrew, AUR, *BSD).
 - Workflow `.github/workflows/release.yml`: construye y publica artefactos, paquetes nativos e imagen multi-arch en tags `v*` (o `workflow_dispatch`).

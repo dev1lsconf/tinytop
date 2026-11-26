@@ -52,4 +52,6 @@ Las pruebas e2e (Playwright) viven en `tests/` y se ejecutan en CI; localmente p
 
 ## Issues
 
-Los issues con etiqueta `good first issue` son un buen punto de partida. Si no estás seguro del enfoque, abre un issue para discutirlo antes de implementar cambios grandes.
+- Los issues con etiqueta `good first issue` son un buen punto de partida.
+- Los roadmaps se mantienen localmente y no se versionan en el repositorio.
+- Si no estás seguro del enfoque, abre un issue para discutirlo antes de implementar cambios grandes.

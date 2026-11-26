@@ -7,8 +7,11 @@ node_modules
 *.db
 /docs/dashboard-*.png
 
-# Local roadmap (tracked separately)
+# Local roadmaps (not versioned)
 ROADMAP.md
+docs/ROADMAP.md
+docs/*ROADMAP*.md
+ROADMAP*.md
 
 # Local Command Code settings/taste
 .commandcode/
