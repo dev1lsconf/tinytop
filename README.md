@@ -111,7 +111,7 @@ TinyTop es un binario único escrito en Rust (edition 2024). Las dependencias de
 - **Rust 1.88+** (edition 2024), `cargo`, compilador/enlazador C (`gcc`/`clang`), `pkg-config`.
 - **SQLite3 (desarrollo)**: headers y librería (`libsqlite3-dev` / `sqlite3-devel` / `sqlite3`) para enlazar `libsqlite3-sys`.
 - Comandos: `cargo build --release --locked` (ver [`requirements/build-from-source.txt`](requirements/build-from-source.txt) por SO).
-- Crates principales (resueltas por Cargo): `tokio`, `axum`, `reqwest` (rustls-tls), `sqlx` (sqlite), `sysinfo`, `ratatui`/`crossterm`, `serde`, `tracing`, `chrono`, `toml`.
+- Crates principales (resueltas por Cargo): `tokio`, `axum`, `reqwest` (rustls-tls), `sqlx` (sqlite), `sysinfo`, `ratatui`/`crossterm`, `serde`, `tracing`, `time`, `toml`.
 
 ### Dependencias de desarrollo y pruebas
 

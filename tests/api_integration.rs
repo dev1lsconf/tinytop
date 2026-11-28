@@ -500,10 +500,10 @@ async fn api_system_history_downsampled_and_export() {
     cfg.validate().unwrap();
 
     // Two samples in the same 5-minute bucket, ~30h ago (range > 24h -> downsampled)
-    let base = chrono::Utc::now() - chrono::Duration::hours(30);
+    let base = time::OffsetDateTime::now_utc() - time::Duration::hours(30);
     let aligned =
-        chrono::DateTime::<chrono::Utc>::from_timestamp((base.timestamp() / 300) * 300, 0).unwrap();
-    let t = |secs: i64| (aligned + chrono::Duration::seconds(secs)).to_rfc3339();
+        time::OffsetDateTime::from_unix_timestamp((base.unix_timestamp() / 300) * 300).unwrap();
+    let t = |secs: i64| tinytop::format_rfc3339(aligned + time::Duration::seconds(secs));
     for (ts, cpu) in [(t(60), 10.0_f64), (t(180), 30.0_f64)] {
         sqlx::query(
             "INSERT INTO system_metrics (

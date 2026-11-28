@@ -183,7 +183,7 @@ impl Database {
         uptime_seconds: Option<i64>,
         top_processes: Option<&str>,
     ) -> anyhow::Result<()> {
-        let timestamp = chrono::Utc::now().to_rfc3339();
+        let timestamp = crate::now_rfc3339();
         sqlx::query(
             "INSERT INTO system_metrics (
                 timestamp, cpu_percent, mem_used_mb, mem_total_mb, mem_used_percent,
@@ -232,7 +232,7 @@ impl Database {
         cert_days_left: Option<i64>,
         check_type: Option<&str>,
     ) -> anyhow::Result<()> {
-        let timestamp = chrono::Utc::now().to_rfc3339();
+        let timestamp = crate::now_rfc3339();
         sqlx::query(
             "INSERT INTO target_metrics (
                 timestamp, target, kind, url, status, latency_ms, http_requests, detail, cert_days_left, check_type
@@ -263,7 +263,7 @@ impl Database {
         &self,
         range_hours: i64,
     ) -> anyhow::Result<Vec<SystemHistoryPoint>> {
-        let cutoff = (chrono::Utc::now() - chrono::Duration::hours(range_hours)).to_rfc3339();
+        let cutoff = crate::rfc3339_hours_ago(range_hours);
         // Downsample long ranges using rollups when available to keep responses small.
         if range_hours > 24 {
             let bucket: i64 = if range_hours > 72 { 3600 } else { 300 };
@@ -400,7 +400,7 @@ impl Database {
     }
 
     pub async fn system_history(&self, range_hours: i64) -> anyhow::Result<Vec<SystemMetric>> {
-        let cutoff = (chrono::Utc::now() - chrono::Duration::hours(range_hours)).to_rfc3339();
+        let cutoff = crate::rfc3339_hours_ago(range_hours);
         // Raw points for compatibility; downsampled presentation uses system_history_points.
         let rows = sqlx::query_as::<_, SystemMetric>(
             "SELECT id, timestamp, cpu_percent, mem_used_mb, mem_total_mb, mem_used_percent,
@@ -429,7 +429,7 @@ impl Database {
         target: &str,
         range_hours: i64,
     ) -> anyhow::Result<Vec<TargetMetric>> {
-        let cutoff = (chrono::Utc::now() - chrono::Duration::hours(range_hours)).to_rfc3339();
+        let cutoff = crate::rfc3339_hours_ago(range_hours);
         let rows = sqlx::query_as::<_, TargetMetric>(
             "SELECT id, timestamp, target, kind, url, status, latency_ms, http_requests, detail, cert_days_left, check_type
              FROM target_metrics WHERE target = ? AND timestamp >= ? ORDER BY id ASC",
@@ -442,7 +442,7 @@ impl Database {
         target: &str,
         range_hours: i64,
     ) -> anyhow::Result<Vec<TargetHistoryPoint>> {
-        let cutoff = (chrono::Utc::now() - chrono::Duration::hours(range_hours)).to_rfc3339();
+        let cutoff = crate::rfc3339_hours_ago(range_hours);
         if range_hours > 24 {
             let bucket: i64 = if range_hours > 72 { 3600 } else { 300 };
             let bucket_expr = if bucket >= 3600 {
@@ -523,7 +523,7 @@ impl Database {
     }
 
     pub async fn prune_older_than_hours(&self, hours: u64) -> anyhow::Result<RetentionResult> {
-        let cutoff = (chrono::Utc::now() - chrono::Duration::hours(hours as i64)).to_rfc3339();
+        let cutoff = crate::rfc3339_hours_ago(hours as i64);
         let s = sqlx::query("DELETE FROM system_metrics WHERE timestamp < ?")
             .bind(&cutoff)
             .execute(&self.pool)
@@ -570,7 +570,7 @@ impl Database {
         message: &str,
         detail: Option<&str>,
     ) -> anyhow::Result<()> {
-        let ts = chrono::Utc::now().to_rfc3339();
+        let ts = crate::now_rfc3339();
         sqlx::query("INSERT INTO events (timestamp, level, kind, source, message, detail) VALUES (?,?,?,?,?,?)")
             .bind(ts).bind(level).bind(kind).bind(source).bind(message).bind(detail)
             .execute(&self.pool).await?;
@@ -601,7 +601,7 @@ impl Database {
         .fetch_optional(&self.pool)
         .await?;
         if existing.is_none() {
-            let ts = chrono::Utc::now().to_rfc3339();
+            let ts = crate::now_rfc3339();
             sqlx::query("INSERT INTO alerts (created_at, status, severity, source, name, message, value, threshold) VALUES (?,?,?,?,?,?,?,?)")
                 .bind(ts).bind("firing").bind(severity).bind(source).bind(name).bind(message).bind(value).bind(threshold)
                 .execute(&self.pool).await?;
@@ -614,7 +614,7 @@ impl Database {
     }
 
     pub async fn resolve_alert(&self, source: &str, name: &str) -> anyhow::Result<bool> {
-        let ts = chrono::Utc::now().to_rfc3339();
+        let ts = crate::now_rfc3339();
         let res = sqlx::query("UPDATE alerts SET status='resolved', resolved_at=? WHERE status='firing' AND source=? AND name=?")
             .bind(ts).bind(source).bind(name).execute(&self.pool).await?;
         let changed = res.rows_affected() > 0;
@@ -953,11 +953,10 @@ mod tests {
     #[tokio::test]
     async fn history_points_falls_back_to_bucket_aggregation_without_rollups() {
         let (db, _dir) = test_db().await;
-        let base = chrono::Utc::now() - chrono::Duration::hours(30);
+        let base = time::OffsetDateTime::now_utc() - time::Duration::hours(30);
         let aligned =
-            chrono::DateTime::<chrono::Utc>::from_timestamp((base.timestamp() / 300) * 300, 0)
-                .unwrap();
-        let t = |secs: i64| (aligned + chrono::Duration::seconds(secs)).to_rfc3339();
+            time::OffsetDateTime::from_unix_timestamp((base.unix_timestamp() / 300) * 300).unwrap();
+        let t = |secs: i64| crate::format_rfc3339(aligned + time::Duration::seconds(secs));
         // 60s, 180s, 240s -> same 5m bucket; 420s -> next 5m bucket
         for (ts, cpu) in [
             (t(60), 10.0),

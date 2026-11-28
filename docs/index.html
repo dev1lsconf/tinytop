@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TinyTop — Monitor ligero en Rust</title>
-  <meta name="description" content="TinyTop: monitor autohospedado y ligero para servidores Linux y *BSD. Un solo binario, SQLite, dashboard web y TUI, sin Prometheus.">
+  <meta name="description" content="TinyTop: monitor autohospedado y ligero para servidores Linux y *BSD. Un solo binario, SQLite, dashboard web, TUI, alertas y métricas Prometheus.">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <style>
@@ -212,7 +212,7 @@
         <span class="pill">MIT</span>
       </div>
       <h1><span class="gradient-text">Monitor ligero para servidores.</span></h1>
-      <p class="lead">Monitoreo autohospedado de sistema y targets HTTP con histórico en SQLite, dashboard web en tiempo real y <strong>TUI</strong> interactiva. <strong>Un solo binario</strong>, sin Prometheus ni servicios externos.</p>
+      <p class="lead">Monitoreo autohospedado de sistema y targets con histórico en SQLite, dashboard web en tiempo real y <strong>TUI</strong> interactiva. <strong>Un solo binario</strong>, con alertas, exportación y métricas Prometheus, sin stack externo.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/dev1lsconf/tinytop/releases/latest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -264,18 +264,18 @@
         </article>
         <article class="card">
           <div class="icon">🎯</div>
-          <h3>Targets HTTP</h3>
-          <p>Sondeo concurrente con cliente reutilizado: <code>generic</code>, Spring Boot/Actuator, Quarkus y Micronaut/Micrometer. Latencia, estado y extracción heurística de requests.</p>
+          <h3>Targets y checks</h3>
+          <p>Sondeo concurrente con checks <code>http</code>, <code>tcp</code>, <code>ping</code> y <code>tls</code>. Integraciones HTTP compatibles, latencia, estado, detalle y días de certificado (best-effort).</p>
         </article>
         <article class="card">
           <div class="icon">🗄️</div>
           <h3>Persistencia y API</h3>
-          <p>SQLite con WAL, migraciones y pragmas de bajo coste. Retención/pruning e histórico por rango. API JSON consistente para health, métricas e historial.</p>
+          <p>SQLite con WAL, migraciones y pragmas de bajo coste. Retención/pruning, rollups, alertas/eventos e histórico. API JSON, exportación JSON/CSV y <code>/metrics</code> Prometheus.</p>
         </article>
         <article class="card">
           <div class="icon">🖥️</div>
           <h3>Dashboard, TUI y alertas</h3>
-          <p>UI web embebida con Chart.js local (sin CDN) y modo <strong>TUI</strong> en terminal (<code>--tui</code>). Apagado ordenado, logging, config por archivo/entorno, validación estricta y cabeceras de seguridad HTTP.</p>
+          <p>UI web embebida con Chart.js local (sin CDN) y modo <strong>TUI</strong> en terminal (<code>--tui</code>). Alertas/notificaciones opcionales, apagado ordenado, recarga por SIGHUP, auth opcional y cabeceras de seguridad HTTP.</p>
         </article>
       </div>
     </section>
@@ -312,7 +312,7 @@
       </div>
       <ul class="feature-list">
         <li><span class="check">✓</span><div><strong>Plataformas:</strong> Linux (vía <code>sysinfo</code>) y sistemas *BSD (FreeBSD, OpenBSD, NetBSD) con colector nativo (<code>sysctl</code>/herramientas del sistema).</div></li>
-        <li><span class="check">✓</span><div><strong>Artefactos oficiales:</strong> tarballs para Linux x86_64, FreeBSD, OpenBSD y NetBSD, además de la imagen de contenedor <code>ghcr.io/dev1lsconf/tinytop</code>.</div></li>
+        <li><span class="check">✓</span><div><strong>Artefactos oficiales:</strong> tarballs Linux (x86_64, aarch64, musl) y *BSD (x86_64), paquetes <code>.deb</code>/<code>.rpm</code> e imagen <code>ghcr.io/dev1lsconf/tinytop</code> multi-arch (amd64/arm64).</div></li>
         <li><span class="check">✓</span><div><strong>Desde código:</strong> en otras plataformas soportadas por las dependencias, compila con <code>cargo build --release --locked</code>.</div></li>
       </ul>
     </section>

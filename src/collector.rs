@@ -92,7 +92,7 @@ pub async fn collect(config: &Config, state: &mut CollectorState) -> anyhow::Res
     let system = collect_system(state);
     let targets = collect_targets(config).await;
     Ok(Snapshot {
-        timestamp: chrono::Utc::now().to_rfc3339(),
+        timestamp: crate::now_rfc3339(),
         system,
         targets,
     })
@@ -408,7 +408,7 @@ fn collect_system_bsd(state: &mut CollectorState) -> SystemMetrics {
         s.split(|c: char| !c.is_ascii_digit() && c != '-')
             .find(|p| !p.is_empty())
             .and_then(|p| p.parse::<i64>().ok())
-            .map(|boot| (chrono::Utc::now().timestamp() - boot).max(0))
+            .map(|boot| (time::OffsetDateTime::now_utc().unix_timestamp() - boot).max(0))
     });
 
     let cpu_percent = if let Some(ct) = sysctl_n("kern.cp_time") {
@@ -1129,11 +1129,15 @@ fn tls_days_left(host: &str, port: u16) -> anyhow::Result<i64> {
     let s = String::from_utf8_lossy(&out2.stdout);
     // notAfter=Jun  7 12:00:00 2026 GMT
     if let Some(v) = s.trim().strip_prefix("notAfter=") {
-        // parse with chrono
-        if let Ok(dt) = chrono::DateTime::parse_from_str(v.trim(), "%b %e %H:%M:%S %Y %Z")
-            .or_else(|_| chrono::DateTime::parse_from_str(v.trim(), "%b %d %H:%M:%S %Y %Z"))
-        {
-            let days = (dt.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days();
+        // parse openssl notAfter format, e.g. "Jun  7 12:00:00 2026 GMT"
+        let v = v.trim().replace("  ", " ");
+        let fmt = time::format_description::parse_borrowed::<2>(
+            "[month repr:short] [day padding:none] [hour]:[minute]:[second] [year] [offset_hour sign:mandatory][offset_minute]",
+        )
+        .map_err(|e| anyhow::anyhow!("fmt: {e}"))?;
+        let v = format!("{} +0000", v.strip_suffix(" GMT").unwrap_or(v.as_str()));
+        if let Ok(dt) = time::OffsetDateTime::parse(&v, &fmt) {
+            let days = (dt - time::OffsetDateTime::now_utc()).whole_days();
             return Ok(days);
         }
     }

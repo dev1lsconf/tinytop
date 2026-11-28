@@ -1,4 +1,18 @@
 pub mod collector;
+
+pub fn now_rfc3339() -> String {
+    format_rfc3339(time::OffsetDateTime::now_utc())
+}
+
+pub fn rfc3339_hours_ago(hours: i64) -> String {
+    format_rfc3339(time::OffsetDateTime::now_utc() - time::Duration::hours(hours))
+}
+
+pub fn format_rfc3339(dt: time::OffsetDateTime) -> String {
+    // Safe: fixed RFC3339-like layout we emit throughout the codebase.
+    dt.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| dt.unix_timestamp().to_string())
+}
 pub mod config;
 pub mod db;
 pub mod tui;
@@ -34,7 +48,7 @@ impl RuntimeStatus {
     pub fn new(cfg: &Config) -> Self {
         Self {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            started_at: chrono::Utc::now().to_rfc3339(),
+            started_at: crate::now_rfc3339(),
             last_collection_at: None,
             last_collection_ok: None,
             last_collection_error: None,
@@ -166,7 +180,7 @@ pub async fn run_collector(
                 let mut rt = runtime.write().await;
                 rt.collections_total += 1;
                 rt.collection_errors_total += 1;
-                rt.last_collection_at = Some(chrono::Utc::now().to_rfc3339());
+                rt.last_collection_at = Some(crate::now_rfc3339());
                 rt.last_collection_duration_ms = Some(duration_ms);
                 rt.last_collection_ok = Some(false);
                 rt.last_collection_error = Some(e.to_string());
@@ -586,7 +600,7 @@ mod tests {
 
     fn snap(sys: SystemMetrics, targets: Vec<TargetInfo>) -> Snapshot {
         Snapshot {
-            timestamp: chrono::Utc::now().to_rfc3339(),
+            timestamp: crate::now_rfc3339(),
             system: sys,
             targets,
         }

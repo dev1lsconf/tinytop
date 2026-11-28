@@ -7,7 +7,7 @@ use crossterm::{
 use ratatui::{
     Frame, Terminal,
     backend::CrosstermBackend,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, HorizontalAlignment, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Cell, Gauge, Paragraph, Row, Table, Tabs, Wrap},
@@ -297,7 +297,7 @@ fn render_header(f: &mut Frame, area: Rect, data: &AppData) {
     ]);
     let p = Paragraph::new(line)
         .block(Block::default().borders(Borders::ALL).title("TinyTop TUI"))
-        .alignment(Alignment::Left);
+        .alignment(HorizontalAlignment::Left);
     f.render_widget(p, area);
 }
 
@@ -330,7 +330,7 @@ fn render_system(f: &mut Frame, area: Rect, data: &AppData, ui: &UiState) {
     let Some(s) = &data.system else {
         let p = Paragraph::new("No system metrics yet…")
             .block(block)
-            .alignment(Alignment::Center);
+            .alignment(HorizontalAlignment::Center);
         f.render_widget(p, area);
         return;
     };
@@ -479,7 +479,10 @@ fn render_gauge_row(f: &mut Frame, area: Rect, label: &str, pct: f64, detail: St
         .ratio(ratio)
         .label(format!("{pct:.1}%"));
     f.render_widget(gauge, cols[1]);
-    f.render_widget(Paragraph::new(detail).alignment(Alignment::Right), cols[2]);
+    f.render_widget(
+        Paragraph::new(detail).alignment(HorizontalAlignment::Right),
+        cols[2],
+    );
 }
 
 fn render_targets(f: &mut Frame, area: Rect, data: &AppData, ui: &UiState) {

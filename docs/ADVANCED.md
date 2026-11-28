@@ -1,6 +1,6 @@
 # TinyTop — Guía avanzada y troubleshooting
 
-Esta guía amplía el README con detalles operativos, configuración avanzada y resolución de problemas para TinyTop 0.1.x.
+Esta guía amplía el README con detalles operativos, configuración avanzada y resolución de problemas para TinyTop 1.x.
 
 ## 1. Configuración
 

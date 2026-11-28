@@ -14,6 +14,7 @@ cat >&2 <<'EOF'
   - CONTRIBUTING.md (calidad, pruebas, guías)
   - CHANGELOG.md (si aplica)
   - README.md / docs relevantes si cambió comportamiento/UI/config
+[tinytop] Credenciales: usa `git credential.helper`; no embebas tokens/usuarios en URLs de remotes (`git remote -v`).
 EOF
 
 # Validate first line: expect an emoji followed by space and a message.

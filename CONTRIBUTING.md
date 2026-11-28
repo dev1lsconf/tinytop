@@ -40,6 +40,8 @@ git config core.hooksPath scripts/git-hooks
 
 El hook `commit-msg` recuerda revisar `COMMITTING.md`, `AGENT.md`, `CONTRIBUTING.md`, `CHANGELOG.md` y docs relevantes, valida que el mensaje empiece con emoji según `COMMITTING.md` y elimina líneas `Co-authored-by:` si aparecen.
 
+> **Credenciales:** configura las credenciales de remotes con `git credential.helper` (p. ej. `store`, `libsecret` o `cache`); no embebas tokens/usuarios en las URLs de `git remote`. Verifica con `git remote -v` que las URLs no contengan credenciales.
+
 ## Guías
 
 - Mantén la filosofía: binario único, bajo consumo y sin dependencias externas obligatorias en runtime (las integraciones opcionales deben ser best-effort).
