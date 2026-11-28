@@ -1,0 +1,53 @@
+#!/bin/sh
+# TinyTop commit-msg hook (versioned in repo)
+# - Reminds to read docs/conventions/changelog (non-blocking message on stderr)
+# - Optionally validates basic Conventional-like + emoji style per COMMITTING.md
+# - Strips Co-authored-by trailers (matches previous .git/hooks/commit-msg behavior)
+
+MSG_FILE="$1"
+[ -f "$MSG_FILE" ] || exit 0
+
+cat >&2 <<'EOF'
+[tinytop] Antes de commitear, revisa (obligatorio):
+  - COMMITTING.md (convención de commits con emoji)
+  - AGENT.md (notas/guías para agentes, incluyendo paridad métricas/esquema)
+  - CONTRIBUTING.md (calidad, pruebas, guías)
+  - CHANGELOG.md (si aplica)
+  - README.md / docs relevantes si cambió comportamiento/UI/config
+EOF
+
+# Validate first line: expect an emoji followed by space and a message.
+# Keep it permissive but enforce the COMMITTING.md spirit (emoji at start).
+first_line="$(sed -n '1p' "$MSG_FILE")"
+# Skip merge commits or empty messages that git might pass oddly; still validate non-empty content.
+if [ -z "$(printf '%s' "$first_line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ]; then
+  echo "[tinytop] Mensaje de commit vacío. Aborta." >&2
+  exit 1
+fi
+
+# Heuristic: first character should be in a common emoji range (surrogate pair-ish in UTF-8).
+# We check that the first line does not start with a normal ASCII letter/digit in the expected wrong way:
+# allow if it starts with non-ASCII (typical emoji) OR if user uses a known prefix pattern we accept — but prefer non-ASCII emoji.
+first_byte="$(printf '%s' "$first_line" | LC_ALL=C sed -n 's/^\(.\).*/\1/p')"
+case "$first_byte" in
+  [A-Za-z0-9#])
+    echo "[tinytop] El mensaje debe empezar con un emoji según COMMITTING.md (ej: ✨ 📦 🐛 🔧). Primera línea: \"$first_line\"" >&2
+    exit 1
+    ;;
+esac
+
+# Strip co-author lines
+tmp="$(mktemp "${MSG_FILE}.XXXXXX" 2>/dev/null || mktemp)"
+awk 'BEGIN{IGNORECASE=1} !/^Co-authored-by:/ {print}' "$MSG_FILE" > "$tmp" && mv "$tmp" "$MSG_FILE"
+
+# Trim trailing blank lines
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$MSG_FILE" <<'PY'
+import sys
+p=sys.argv[1]
+s=open(p,'r',encoding='utf-8',errors='ignore').read().rstrip('\n')
+open(p,'w',encoding='utf-8').write((s+'\n') if s else '')
+PY
+fi
+
+exit 0
