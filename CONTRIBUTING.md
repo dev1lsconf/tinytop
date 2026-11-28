@@ -37,6 +37,7 @@ Las pruebas e2e (Playwright) viven en `tests/` y se ejecutan en CI; localmente p
 - Incluye pruebas para cambios de comportamiento (API, checks, alertas, rollups, auth/export cuando aplique).
 - Documenta flags, configuración y endpoints nuevos en `README.md`/`CHANGELOG.md`.
 - No incluyas secretos ni configuración local (`config.toml`/`.commandcode/settings.json` no deben commitearse con datos personales).
+- **Cambios de métricas/esquema (SQLite):** respeta la paridad migración↔código (ver `AGENT.md`). No uses columnas heredadas no documentadas; si eliminas métricas persistidas, anota el residuo en `CHANGELOG.md` cuando aplique y evita alterar migraciones ya aplicadas salvo necesidad excepcional y justificada.
 
 ## Pull requests
 

@@ -1,4 +1,13 @@
 -- Extended system metrics, rollups, alerts/incidents, and events
+--
+-- Historical note (residue, kept for compatibility with databases migrated by this file):
+-- The following columns were added for features later removed (per CHANGELOG 1.0.4):
+--   system_metrics: disk_read_bytes, disk_write_bytes, disk_read_bytes_per_sec,
+--                   disk_write_bytes_per_sec, temp_celsius
+--   system_metrics_rollup: temp_avg, temp_max
+-- The current application/runtime does not read or write these columns/fields; they remain
+-- NULL/unused on existing installations. Do not add new code paths that depend on them
+-- unless you also ship a new migration and update collector/db/API/docs/tests accordingly.
 
 ALTER TABLE system_metrics ADD COLUMN load1 REAL;
 ALTER TABLE system_metrics ADD COLUMN load5 REAL;

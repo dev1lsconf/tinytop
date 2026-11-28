@@ -22,6 +22,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 ### Corregido
 - Tests/UI: ajuste de expectativas e2e al conjunto real de targets.
 
+### Notas de mantenimiento (esquema/migraciones)
+- `migrations/20241202000002_extended_metrics.sql` conserva columnas/campos heredados no usados por el runtime actual (residuo tras la eliminación de métricas de temperatura y E/S de disco en 1.0.4): en `system_metrics` (`disk_read_bytes`, `disk_write_bytes`, `disk_read_bytes_per_sec`, `disk_write_bytes_per_sec`, `temp_celsius`) y en `system_metrics_rollup` (`temp_avg`, `temp_max`). La aplicación no los lee ni escribe; se mantienen para compatibilidad con bases ya migradas. No añadir nuevas dependencias en código sin una migración nueva y actualización de collector/DB/API/docs/tests.
+
 ## [1.0.6](https://github.com/dev1lsconf/tinytop/compare/v1.0.5...v1.0.6) (2026-11-16)
 
 
