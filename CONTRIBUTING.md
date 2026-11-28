@@ -25,10 +25,20 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --all-targets --locked
 cargo build --release --locked
-cargo audit # requiere cargo-audit instalado: cargo install cargo-audit --locked
+cargo audit # requiere cargo-audit instalado: cargo install cargo-audit --locked (opcional si no está)
 ```
 
 Las pruebas e2e (Playwright) viven en `tests/` y se ejecutan en CI; localmente puedes instalarlas con `npm install` y `npx playwright install --with-deps chromium`.
+
+### Hooks de Git (versionados)
+
+El repositorio incluye hooks en `scripts/git-hooks/` (por ejemplo `commit-msg`). Actívalos una vez por clon:
+
+```bash
+git config core.hooksPath scripts/git-hooks
+```
+
+El hook `commit-msg` recuerda revisar `COMMITTING.md`, `AGENT.md`, `CONTRIBUTING.md`, `CHANGELOG.md` y docs relevantes, valida que el mensaje empiece con emoji según `COMMITTING.md` y elimina líneas `Co-authored-by:` si aparecen.
 
 ## Guías
 
