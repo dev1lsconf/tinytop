@@ -1476,10 +1476,7 @@ mod tests {
         assert_eq!(format_host_port("127.0.0.1", 8080), "127.0.0.1:8080");
         assert_eq!(format_host_port("example.com", 443), "example.com:443");
         assert_eq!(format_host_port("::1", 22), "[::1]:22");
-        assert_eq!(
-            format_host_port("2001:db8::1", 22),
-            "[2001:db8::1]:22"
-        );
+        assert_eq!(format_host_port("2001:db8::1", 22), "[2001:db8::1]:22");
         // already bracketed IPv6 should not be double-bracketed
         assert_eq!(format_host_port("[::1]", 443), "[::1]:443");
         assert_eq!(format_host_port(" [::1] ", 443), "[::1]:443");
