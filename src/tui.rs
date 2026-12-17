@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Constraint, Direction, HorizontalAlignment, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Gauge, Paragraph, Row, Table, Tabs, Wrap},
+    widgets::{Block, Borders, Cell, Clear, Gauge, Paragraph, Row, Table, Tabs, Wrap},
 };
 use std::{
     io,
@@ -69,6 +69,8 @@ struct UiState {
     view: View,
     target_idx: usize,
     range_hours: i64,
+    paused: bool,
+    show_help: bool,
 }
 
 async fn load_data(
@@ -138,6 +140,8 @@ async fn run_app(
         view: View::System,
         target_idx: 0,
         range_hours: 24,
+        paused: false,
+        show_help: false,
     };
     let mut data = load_data(&db, &cfg_snap, &runtime, &ui).await;
     let tick_rate = Duration::from_secs(1);
@@ -152,6 +156,20 @@ async fn run_app(
             && key.kind == KeyEventKind::Press
         {
             match key.code {
+                // Modal de ayuda abierto: captura todas las teclas; solo se cierra con teclas de cierre.
+                code if ui.show_help => {
+                    if matches!(
+                        code,
+                        KeyCode::Char('?')
+                            | KeyCode::Char('h')
+                            | KeyCode::Esc
+                            | KeyCode::Char('q')
+                            | KeyCode::Enter
+                            | KeyCode::Char(' ')
+                    ) {
+                        ui.show_help = false;
+                    }
+                }
                 KeyCode::Char('q') | KeyCode::Esc => {
                     shutdown.store(true, Ordering::Relaxed);
                     break;
@@ -223,6 +241,12 @@ async fn run_app(
                     data = load_data(&db, &cs, &runtime, &ui).await;
                     cfg_snap = cs;
                 }
+                KeyCode::Char('p') | KeyCode::Char('P') => {
+                    ui.paused = !ui.paused;
+                }
+                KeyCode::Char('?') | KeyCode::Char('h') => {
+                    ui.show_help = true;
+                }
                 _ => {}
             }
         }
@@ -231,12 +255,14 @@ async fn run_app(
             break;
         }
         if last_tick.elapsed() >= tick_rate {
-            let cs = cfg.read().await.clone();
-            if ui.target_idx >= data.targets.len() && !data.targets.is_empty() {
-                ui.target_idx = data.targets.len() - 1;
+            if !ui.paused {
+                let cs = cfg.read().await.clone();
+                if ui.target_idx >= data.targets.len() && !data.targets.is_empty() {
+                    ui.target_idx = data.targets.len() - 1;
+                }
+                data = load_data(&db, &cs, &runtime, &ui).await;
+                cfg_snap = cs;
             }
-            data = load_data(&db, &cs, &runtime, &ui).await;
-            cfg_snap = cs;
             last_tick = Instant::now();
         }
     }
@@ -263,6 +289,9 @@ fn draw(f: &mut Frame, cfg: &Config, data: &AppData, ui: &UiState) {
         View::Events => render_events(f, chunks[2], data),
     }
     render_footer(f, chunks[3], cfg, data, ui);
+    if ui.show_help {
+        render_help(f, f.area());
+    }
 }
 
 fn render_header(f: &mut Frame, area: Rect, data: &AppData) {
@@ -616,6 +645,10 @@ fn render_footer(f: &mut Frame, area: Rect, cfg: &Config, data: &AppData, ui: &U
         Span::raw(": views "),
         Span::styled("r", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(": refresh "),
+        Span::styled("p", Style::default().add_modifier(Modifier::BOLD)),
+        Span::raw(": pausa "),
+        Span::styled("?", Style::default().add_modifier(Modifier::BOLD)),
+        Span::raw(": ayuda "),
         Span::styled("+/-", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(format!(": range {}h ", ui.range_hours)),
         Span::raw(format!(
@@ -625,6 +658,16 @@ fn render_footer(f: &mut Frame, area: Rect, cfg: &Config, data: &AppData, ui: &U
             cfg.targets.len()
         )),
     ];
+    if ui.paused {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
+            "AUTO-REFRESCO PAUSADO (p reanuda)",
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
     if let Some(err) = &data.last_error {
         spans.push(Span::raw(" | "));
         spans.push(Span::styled(err, Style::default().fg(Color::Red)));
@@ -713,4 +756,51 @@ fn fmt_bytes_total(bytes: i64) -> String {
     } else {
         format!("{b:.0} B")
     }
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(area);
+    let horizontal = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(vertical[1]);
+    horizontal[1]
+}
+
+fn render_help(f: &mut Frame, area: Rect) {
+    let popup = centered_rect(62, 74, area);
+    f.render_widget(Clear, popup);
+    let lines = vec![
+        Line::from("Atajos de teclado"),
+        Line::from(""),
+        Line::from("  q / Esc / Ctrl+c    Salir"),
+        Line::from("  Tab / Shift+Tab     Vista siguiente / anterior"),
+        Line::from("  1 - 4               System / Targets / Alerts / Events"),
+        Line::from("  j,k o Up,Down       Mover seleccion en Targets"),
+        Line::from("  r                   Refrescar datos ahora"),
+        Line::from("  + / -               Rango de historial (1h .. 168h)"),
+        Line::from("  p                   Pausar / reanudar el auto-refresco"),
+        Line::from("  ? o h               Mostrar / ocultar esta ayuda"),
+        Line::from(""),
+        Line::from("  Con la ayuda abierta: ? , h , Esc , q , Enter o Espacio la cierran."),
+    ];
+    let paragraph = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(" Ayuda TinyTop "),
+        )
+        .wrap(Wrap { trim: true });
+    f.render_widget(paragraph, popup);
 }
