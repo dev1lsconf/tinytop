@@ -22,6 +22,9 @@ tinytop_start()
 {
 	install -d -o "${tinytop_user}" -g "${tinytop_group}" /var/db/tinytop
 	echo "Starting ${name}."
+	# ATENCION: este arranque no dropea privilegios; el proceso corre como root.
+	# En NetBSD ejecuta el servicio como ${tinytop_user} via "su -m ${tinytop_user} -c ..."
+	# o el marco rc.d con usuario antes de habilitarlo en produccion. Plantilla best-effort.
 	${command} ${command_args} &
 	echo $! > "${pidfile}"
 }
