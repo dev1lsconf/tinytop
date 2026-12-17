@@ -13,11 +13,11 @@ ping=instalado en la imagen para checks ping (best-effort; si falta, check ping 
 openssl=instalado en la imagen para días de certificado TLS (best-effort)
 
 [ejecucion]
-docker pull ghcr.io/dev1lsconf/tinytop:1.0.0
+docker pull ghcr.io/dev1lsconf/tinytop:1.1.0
 docker run -d --name tinytop -p 9090:9090 \
   -v "$PWD/config.toml:/app/config.toml:ro" \
   -v tinytop-data:/app/data \
-  ghcr.io/dev1lsconf/tinytop:1.0.0
+  ghcr.io/dev1lsconf/tinytop:1.1.0
 
 [compose]
 # Ver docker-compose.yml del repositorio.
