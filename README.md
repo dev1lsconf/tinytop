@@ -29,10 +29,16 @@
 
 ## Configuración
 
+Copia la plantilla y ajústala a tu entorno (no commitees tu `config.toml` real con IPs/hosts internos):
+
+```bash
+cp config.example.toml config.toml
+```
+
 `config.toml` (ejemplo, ver más en [`examples/`](examples/README.md)):
 
 ```toml
-bind = "0.0.0.0"
+bind = "127.0.0.1" # usa 0.0.0.0 solo en red confiable o detrás de proxy con auth/TLS
 port = 9090
 db_path = "tinytop.db"
 interval_seconds = 30
@@ -63,6 +69,8 @@ kind = "generic"
 | `TINYTOP_RETENTION_HOURS` | Retención de histórico (horas) | `168` |
 | `TINYTOP_MAX_HISTORY_HOURS` | Máximo de horas consultables en historial (acotado por retención) | `168` |
 | `TINYTOP_REQUEST_TIMEOUT_SECS` | Timeout de sondeo de targets (segundos) | `5` |
+| `TINYTOP_AUTH_TOKEN` | Token de auth (Bearer/`X-API-Key`); si se define habilita auth | _(vacío)_ |
+| `TINYTOP_AUTH_ALLOW_QUERY_TOKEN` | Habilita el legado `?token=` (1/true/yes/on); desaconsejado | `false` |
 
 ## API
 

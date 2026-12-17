@@ -4,10 +4,12 @@ Esta guía amplía el README con detalles operativos, configuración avanzada y 
 
 ## 1. Configuración
 
+- Plantilla versionada: `config.example.toml` (y el propio `config.toml` de ejemplo del repositorio). **`config.toml` se versiona** con valores de ejemplo: no pongas en él IPs, hosts ni secretos reales. Para tus datos reales usa un archivo local ignorado por git (`config.local.toml`, ya listado en `.gitignore`) y arranca con `--config config.local.toml` o `TINYTOP_CONFIG=/ruta/config.local.toml`.
 - Archivo por defecto: `config.toml` (o `--config <ruta>` / `TINYTOP_CONFIG`).
 - Validar sin ejecutar: `tinytop --check-config [--config <ruta>]` (añade `--deep`, junto con `--check-config`, para verificar también la apertura/migración efectiva de `db_path`).
 - Ejemplos listos para adaptar: [`examples/`](../examples/README.md).
 - Overrides por entorno (útiles en contenedores): `TINYTOP_BIND`, `TINYTOP_PORT`, `TINYTOP_DB_PATH`, `TINYTOP_INTERVAL`, `TINYTOP_RETENTION_HOURS`, `TINYTOP_REQUEST_TIMEOUT_SECS`, `TINYTOP_MAX_HISTORY_HOURS`, `TINYTOP_AUTH_TOKEN`.
+- Exposición: por defecto la plantilla usa `127.0.0.1`. Si configuras `0.0.0.0`/una interfaz pública sin `[auth]`, TinyTop lo advierte en logs; usa red confiable o reverse proxy con TLS+auth.
 
 ### 1.1 Targets y checks
 
@@ -24,11 +26,11 @@ Umbrales por target: `latency_warn_ms`, `cert_expiry_warn_days` (opcionales).
 
 ### 1.2 Alertas
 
-Sección `[alerts]` (umbrales globales): `cpu_percent`, `memory_percent`, `disk_percent`, `target_latency_ms`, `cert_days_remaining`. Los incidentes/eventos se registran y se exponen en `/api/alerts` y `/api/events` (y en dashboard/TUI).
+Sección `[alerts]` (umbrales globales): `enabled`, `cpu_percent_warn`, `mem_percent_warn`, `disk_percent_warn`, `target_latency_ms_warn`, `cert_expiry_days_warn`. Los incidentes/eventos se registran y se exponen en `/api/alerts` y `/api/events` (y en dashboard/TUI).
 
 ### 1.3 Notificaciones
 
-Sección `[notifications]` (best-effort, en transiciones): `webhook_url`, `telegram_bot_token` + `telegram_chat_id`, `ntfy_url`/`ntfy_topic`. Para `webhook_url` se envía JSON genérico (`{"text","alerts"}`); si la URL es un incoming webhook de Discord (`discord.com/api/webhooks/...` o `discordapp.com/api/webhooks/...`) se envía el formato compatible `{"content": ...}`. Los secretos y destinos de notificación se redactan en `/api/config`. Fallos de entrega no deben tumbar el monitoreo.
+Sección `[notifications]` (best-effort, en transiciones): `webhook_url`, `telegram_bot_token` + `telegram_chat_id`, `ntfy_url`/`ntfy_topic`. Para `webhook_url` se envía JSON genérico (`{"text": ..., "transitions": [...]}`); si la URL es un incoming webhook de Discord (`discord.com/api/webhooks/...` o `discordapp.com/api/webhooks/...`) se envía el formato compatible `{"content": ...}`. Los secretos y destinos de notificación se redactan en `/api/config`. Fallos de entrega no deben tumbar el monitoreo.
 
 ### 1.4 Autenticación
 
