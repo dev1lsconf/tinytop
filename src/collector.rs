@@ -113,11 +113,28 @@ fn build_http_client(timeout_secs: u64) -> reqwest::Client {
     match try_build_http_client(secs) {
         Ok(client) => client,
         Err(e) => {
-            tracing::warn!(error = %e, "failed to build http client with timeout, using defaults");
-            reqwest::Client::builder().build().unwrap_or_else(|e2| {
-                tracing::error!(error = %e2, "failed to build default http client, using reqwest::Client::new fallback");
-                reqwest::Client::new()
-            })
+            tracing::warn!(error = %e, "failed to build http client with timeout, using default builder");
+            match reqwest::Client::builder()
+                .timeout(Duration::from_secs(secs))
+                .build()
+            {
+                Ok(client) => client,
+                Err(e2) => {
+                    // Avoid reqwest::Client::new() which may panic on initialization failure.
+                    tracing::error!(error = %e2, "failed to build default http client; trying no_proxy fallback");
+                    reqwest::Client::builder()
+                        .no_proxy()
+                        .timeout(Duration::from_secs(secs))
+                        .build()
+                        .unwrap_or_else(|e3| {
+                            // Extremely unlikely in supported environments. Keep a no-op builder result
+                            // by falling back to the simplest possible client; if this also fails, prefer
+                            // surfacing a panic with context rather than calling reqwest::Client::new().
+                            tracing::error!(error = %e3, "http client construction failed");
+                            panic!("http client construction failed: {e3}")
+                        })
+                }
+            }
         }
     }
 }
@@ -891,10 +908,21 @@ async fn probe_http(client: &reqwest::Client, target: &Target, kind: &str) -> Ta
     }
 }
 
+fn format_host_port(host: &str, port: u16) -> String {
+    let host = host.trim();
+    if host.starts_with('[') && host.ends_with(']') {
+        format!("{host}:{port}")
+    } else if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 async fn probe_tcp(target: &Target, timeout: Duration) -> TargetInfo {
     let host = target.host.clone().unwrap_or_default();
     let port = target.port.unwrap_or(0);
-    let addr = format!("{host}:{port}");
+    let addr = format_host_port(&host, port);
     let start = Instant::now();
     let res = tokio::time::timeout(timeout, tokio::net::TcpStream::connect(&addr)).await;
     let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -924,7 +952,7 @@ async fn probe_tcp(target: &Target, timeout: Duration) -> TargetInfo {
         Err(_) => TargetInfo {
             name: target.name.clone(),
             kind: "tcp".into(),
-            url: format!("{host}:{port}"),
+            url: format_host_port(&host, port),
             status: "down".into(),
             latency_ms: Some(latency_ms),
             http_requests: None,
@@ -1021,7 +1049,7 @@ async fn probe_ping(target: &Target, timeout: Duration) -> TargetInfo {
 async fn probe_tls(target: &Target, timeout: Duration) -> TargetInfo {
     let host = target.host.clone().unwrap_or_default();
     let port = target.port.unwrap_or(443);
-    let addr = format!("{host}:{port}");
+    let addr = format_host_port(&host, port);
     let start = Instant::now();
     // handshake/connect as liveness + cert days via blocking helper in spawn_blocking? keep simple: try tcp connect then parse cert days best-effort
     let res = tokio::time::timeout(timeout, tokio::net::TcpStream::connect(&addr)).await;
@@ -1063,7 +1091,7 @@ async fn probe_tls(target: &Target, timeout: Duration) -> TargetInfo {
         Err(_) => TargetInfo {
             name: target.name.clone(),
             kind: "tls".into(),
-            url: format!("{host}:{port}"),
+            url: format_host_port(&host, port),
             status: "down".into(),
             latency_ms: Some(latency_ms),
             http_requests: None,
@@ -1076,7 +1104,7 @@ async fn probe_tls(target: &Target, timeout: Duration) -> TargetInfo {
 
 fn tls_days_left(host: &str, port: u16) -> anyhow::Result<i64> {
     // best-effort using openssl CLI if available (avoids adding heavy deps). Bounded execution.
-    let target = format!("{host}:{port}");
+    let target = format_host_port(host, port);
     let mut s_client = std::process::Command::new("openssl")
         .args(["s_client", "-servername", host, "-connect", &target])
         .stdin(std::process::Stdio::null())
@@ -1432,6 +1460,66 @@ mod tests {
             extract_host_port("http://example.com/x"),
             Some(("example.com".to_string(), 80))
         );
+        // IPv6 URL: reqwest::Url::host_str() keeps brackets for IPv6 literals.
+        let v6 = extract_host_port("https://[::1]:8443/path");
+        assert_eq!(
+            v6.as_ref().map(|(h, p)| (h.as_str(), *p)),
+            Some(("[::1]", 8443))
+        );
+        if let Some((h, p)) = v6 {
+            assert_eq!(format_host_port(&h, p), "[::1]:8443");
+        }
+    }
+
+    #[test]
+    fn format_host_port_handles_ipv4_hostnames_and_ipv6() {
+        assert_eq!(format_host_port("127.0.0.1", 8080), "127.0.0.1:8080");
+        assert_eq!(format_host_port("example.com", 443), "example.com:443");
+        assert_eq!(format_host_port("::1", 22), "[::1]:22");
+        assert_eq!(
+            format_host_port("2001:db8::1", 22),
+            "[2001:db8::1]:22"
+        );
+        // already bracketed IPv6 should not be double-bracketed
+        assert_eq!(format_host_port("[::1]", 443), "[::1]:443");
+        assert_eq!(format_host_port(" [::1] ", 443), "[::1]:443");
+    }
+
+    #[tokio::test]
+    async fn probe_tcp_formats_ipv6_host() {
+        let target = Target {
+            name: "tcp-ipv6".into(),
+            url: String::new(),
+            kind: None,
+            check_type: "tcp".into(),
+            host: Some("::1".into()),
+            port: Some(1),
+            latency_warn_ms: None,
+            cert_expiry_warn_days: None,
+        };
+        let res = probe_tcp(&target, Duration::from_millis(200)).await;
+        assert_eq!(res.check_type, "tcp");
+        assert_eq!(res.url, "[::1]:1");
+        // status may be down/error depending on local stack, but URL must be correctly bracketed
+        assert!(matches!(res.status.as_str(), "up" | "down" | "error"));
+    }
+
+    #[tokio::test]
+    async fn probe_tls_formats_ipv6_host() {
+        let target = Target {
+            name: "tls-ipv6".into(),
+            url: String::new(),
+            kind: None,
+            check_type: "tls".into(),
+            host: Some("::1".into()),
+            port: Some(1),
+            latency_warn_ms: None,
+            cert_expiry_warn_days: None,
+        };
+        let res = probe_tls(&target, Duration::from_millis(200)).await;
+        assert_eq!(res.check_type, "tls");
+        assert_eq!(res.url, "[::1]:1");
+        assert!(matches!(res.status.as_str(), "up" | "down" | "error"));
     }
 
     #[tokio::test]
