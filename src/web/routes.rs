@@ -142,6 +142,19 @@ async fn auth_middleware(
     res
 }
 
+/// Comparación en tiempo constante respecto al contenido (no corta al primer byte
+/// distinto). La longitud sí es observable; los secretos comparados son tokens/credenciales.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn is_authorized(headers: &HeaderMap, query: Option<&str>, cfg: &crate::config::Config) -> bool {
     if let Some(auth) = &cfg.auth {
         if let Some(token) = &auth.token {
@@ -149,13 +162,13 @@ fn is_authorized(headers: &HeaderMap, query: Option<&str>, cfg: &crate::config::
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
                 && h.strip_prefix("Bearer ")
-                    .map(|t| t == token)
+                    .map(|t| constant_time_eq(t.as_bytes(), token.as_bytes()))
                     .unwrap_or(false)
             {
                 return true;
             }
             if let Some(h) = headers.get("x-api-key").and_then(|v| v.to_str().ok())
-                && h == token
+                && constant_time_eq(h.as_bytes(), token.as_bytes())
             {
                 return true;
             }
@@ -163,7 +176,7 @@ fn is_authorized(headers: &HeaderMap, query: Option<&str>, cfg: &crate::config::
                 && let Some(q) = query
                 && q.split('&').any(|p| {
                     p.strip_prefix("token=")
-                        .map(|v| v == token)
+                        .map(|v| constant_time_eq(v.as_bytes(), token.as_bytes()))
                         .unwrap_or(false)
                 })
             {
@@ -179,9 +192,11 @@ fn is_authorized(headers: &HeaderMap, query: Option<&str>, cfg: &crate::config::
             use base64::Engine;
             if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(b64)
                 && let Ok(s) = String::from_utf8(decoded)
-                && s == format!("{u}:{pw}")
             {
-                return true;
+                let expected = format!("{u}:{pw}");
+                if constant_time_eq(s.as_bytes(), expected.as_bytes()) {
+                    return true;
+                }
             }
         }
     }
