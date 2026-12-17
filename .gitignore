@@ -7,6 +7,10 @@ node_modules
 *.db
 /docs/dashboard-*.png
 
+# Local config overrides (keep real endpoints/secrets out of git)
+config.local.toml
+config.*.local.toml
+
 # Local roadmaps (not versioned)
 ROADMAP.md
 docs/ROADMAP.md
