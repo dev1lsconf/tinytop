@@ -345,7 +345,7 @@ async fn auth_app() -> (axum::Router, tempfile::TempDir) {
 async fn api_auth_and_config_redaction() {
     let (app, _dir) = auth_app().await;
 
-    // health allowed unauth
+    // health allowed unauth but minimal payload (no runtime/db_path) when auth is enabled
     let res = app
         .clone()
         .oneshot(
@@ -357,6 +357,31 @@ async fn api_auth_and_config_redaction() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(v["status"].is_string());
+    assert!(
+        v.get("runtime").is_none(),
+        "anonymous health must not expose runtime"
+    );
+    assert!(v["db"]["ok"].is_boolean());
+
+    // authenticated health returns the full runtime payload
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .header("Authorization", "Bearer secret")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(v["runtime"].is_object());
 
     // protected endpoint requires auth
     let res = app
@@ -481,6 +506,55 @@ async fn api_basic_auth_and_health_exemption() {
             Request::builder()
                 .uri("/api/metrics/latest")
                 .header("Authorization", "Basic dXNlcjp3cm9uZw==")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn auth_failures_are_rate_limited() {
+    let (app, _dir) = common::auth_app().await;
+    // Default limiter allows 30 failed attempts per 60s per client key.
+    for _ in 0..30 {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/metrics/latest")
+                    .header("x-forwarded-for", "203.0.113.10")
+                    .header("authorization", "Bearer wrong")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/metrics/latest")
+                .header("x-forwarded-for", "203.0.113.10")
+                .header("authorization", "Bearer wrong")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // A different client key should still get the normal auth failure response.
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/metrics/latest")
+                .header("x-forwarded-for", "203.0.113.11")
+                .header("authorization", "Bearer wrong")
                 .body(Body::empty())
                 .unwrap(),
         )

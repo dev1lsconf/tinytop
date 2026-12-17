@@ -1,3 +1,4 @@
+pub(crate) mod rate_limit;
 pub mod routes;
 
 use crate::{RuntimeStatus, config::Config, db::Database};
@@ -6,6 +7,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::Duration;
 use tokio::sync::RwLock;
 
 #[derive(Clone)]
@@ -14,6 +16,7 @@ pub struct AppState {
     pub cfg: Arc<RwLock<Config>>,
     pub runtime: Arc<RwLock<RuntimeStatus>>,
     pub shutdown: Arc<AtomicBool>,
+    pub auth_fail_limiter: Arc<rate_limit::RateLimiter>,
 }
 
 impl AppState {
@@ -33,5 +36,7 @@ pub fn create_router(
         cfg,
         runtime,
         shutdown,
+        // Best-effort in-memory guard for auth brute-force/noise on exposed setups.
+        auth_fail_limiter: Arc::new(rate_limit::RateLimiter::new(30, Duration::from_secs(60))),
     })
 }

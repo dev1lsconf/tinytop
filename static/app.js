@@ -164,5 +164,31 @@ const state = { range: 24, refreshMs: 30000, timer: null };
     });
     if($('authCancelBtn')) $('authCancelBtn').addEventListener('click',()=>{ hideAuthPanel(); });
     if($('refreshBtn')) $('refreshBtn').addEventListener('click',()=>refresh());
+
+    // Descargas autenticadas: los enlaces <a> no pueden adjuntar Authorization; con token
+    // hacemos fetch con auth + blob. Sin token se deja la navegación directa (export/Prometheus abiertos).
+    function authDownload(url, filename){
+      fetchWithAuth(url).then(async (res)=>{
+        if(!res.ok) throw new Error('HTTP '+res.status);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename || 'tinytop-export';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href), 1500);
+      }).catch((e)=>{ setError('No se pudo descargar: '+(e && e.message ? e.message : 'error')); });
+    }
+    function interceptAuthenticatedLink(el, filename){
+      if(!el) return;
+      el.addEventListener('click',(ev)=>{
+        if(!getAuthToken()) return;
+        ev.preventDefault();
+        authDownload(el.href, filename);
+      });
+    }
+    interceptAuthenticatedLink($('exportJson'), 'tinytop-export.json');
+    interceptAuthenticatedLink($('exportCsv'), 'tinytop-export.csv');
+    document.querySelectorAll('a.btn[href="/metrics"]').forEach((a)=>interceptAuthenticatedLink(a, 'tinytop-metrics.txt'));
+
     syncAuthPanelInput();
     applyAutoRefresh(); refresh();

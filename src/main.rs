@@ -158,8 +158,24 @@ async fn main() -> anyhow::Result<()> {
     }
 
     if !cli.tui {
+        let auth_enabled = cfg
+            .auth
+            .as_ref()
+            .map(|a| a.token.is_some() || (a.basic_user.is_some() && a.basic_password.is_some()))
+            .unwrap_or(false);
+        let bind_is_public = !matches!(
+            cfg.bind.as_str(),
+            "127.0.0.1" | "localhost" | "::1" | "[::1]"
+        );
+        if bind_is_public && !auth_enabled {
+            tracing::warn!(
+                bind = %cfg.bind,
+                port = cfg.port,
+                "binding to a non-loopback address without auth enabled; API/UI will be exposed. Configure [auth] or place TinyTop behind a trusted reverse proxy."
+            );
+        }
         tracing::info!(version = env!("CARGO_PKG_VERSION"), bind = %cfg.bind, port = cfg.port, db_path = %cfg.db_path,
-            interval_seconds = cfg.interval_seconds, retention_hours = cfg.retention_hours, targets = cfg.targets.len(), "starting tinytop");
+            interval_seconds = cfg.interval_seconds, retention_hours = cfg.retention_hours, targets = cfg.targets.len(), auth_enabled, "starting tinytop");
     }
 
     let db = Arc::new(db::Database::open(&cfg.db_path).await?);
@@ -214,9 +230,12 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(%addr, "listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(tinytop::shutdown_signal(shutdown.clone()))
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(tinytop::shutdown_signal(shutdown.clone()))
+    .await?;
 
     db.pool.close().await;
     tracing::info!("shutdown complete");

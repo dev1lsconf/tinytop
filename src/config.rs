@@ -378,6 +378,21 @@ impl Config {
             bail!("db_path must not be empty");
         }
 
+        if let Some(auth) = &self.auth {
+            let has_user = auth.basic_user.is_some();
+            let has_pass = auth.basic_password.is_some();
+            if has_user != has_pass {
+                let missing = if has_user {
+                    "basic_password"
+                } else {
+                    "basic_user"
+                };
+                bail!(
+                    "auth.basic_user y auth.basic_password deben configurarse juntos; falta {missing}"
+                );
+            }
+        }
+
         let mut names = HashSet::new();
         for t in &self.targets {
             let name = t.name.trim();
@@ -563,6 +578,26 @@ mod tests {
                     check_type: "ping".into(),
                     host: Some("127.0.0.1".into()),
                     port: None,
+                    latency_warn_ms: None,
+                    cert_expiry_warn_days: None,
+                },
+                Target {
+                    name: "tcp-ipv6".into(),
+                    url: "".into(),
+                    kind: None,
+                    check_type: "tcp".into(),
+                    host: Some("2001:db8::1".into()),
+                    port: Some(22),
+                    latency_warn_ms: None,
+                    cert_expiry_warn_days: None,
+                },
+                Target {
+                    name: "tls-ipv6".into(),
+                    url: "".into(),
+                    kind: None,
+                    check_type: "tls".into(),
+                    host: Some("::1".into()),
+                    port: Some(443),
                     latency_warn_ms: None,
                     cert_expiry_warn_days: None,
                 },
@@ -758,5 +793,36 @@ mod tests {
             cfg.max_history_hours = cfg.retention_hours as i64;
         }
         assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_partial_basic_auth_credentials() {
+        let user_only = Config {
+            auth: Some(AuthConfig {
+                basic_user: Some("admin".into()),
+                ..AuthConfig::default()
+            }),
+            ..Config::default()
+        };
+        assert!(user_only.validate().is_err());
+
+        let pass_only = Config {
+            auth: Some(AuthConfig {
+                basic_password: Some("secret".into()),
+                ..AuthConfig::default()
+            }),
+            ..Config::default()
+        };
+        assert!(pass_only.validate().is_err());
+
+        let both = Config {
+            auth: Some(AuthConfig {
+                basic_user: Some("admin".into()),
+                basic_password: Some("secret".into()),
+                ..AuthConfig::default()
+            }),
+            ..Config::default()
+        };
+        assert!(both.validate().is_ok());
     }
 }

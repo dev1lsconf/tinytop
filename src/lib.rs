@@ -415,8 +415,13 @@ pub async fn dispatch_notifications(
                 } else {
                     serde_json::json!({"text": msg, "transitions": relevant})
                 };
-                let _ = client.post(url).json(&payload).send().await;
-                sent = true;
+                match client.post(url).json(&payload).send().await {
+                    Ok(resp) if resp.status().is_success() => sent = true,
+                    Ok(resp) => {
+                        tracing::warn!(status = %resp.status(), "webhook notification rejected")
+                    }
+                    Err(e) => tracing::warn!(error = %e, "webhook notification failed"),
+                }
             }
             Err(e) => tracing::debug!(error = %e, "failed to build notification http client"),
         }
@@ -428,12 +433,18 @@ pub async fn dispatch_notifications(
         match reqwest::Client::builder().build() {
             Ok(client) => {
                 let u = format!("https://api.telegram.org/bot{token}/sendMessage");
-                let _ = client
+                match client
                     .post(u)
                     .form(&[("chat_id", chat.as_str()), ("text", msg.as_str())])
                     .send()
-                    .await;
-                sent = true;
+                    .await
+                {
+                    Ok(resp) if resp.status().is_success() => sent = true,
+                    Ok(resp) => {
+                        tracing::warn!(status = %resp.status(), "telegram notification rejected")
+                    }
+                    Err(e) => tracing::warn!(error = %e, "telegram notification failed"),
+                }
             }
             Err(e) => tracing::debug!(error = %e, "failed to build notification http client"),
         }
@@ -447,15 +458,42 @@ pub async fn dispatch_notifications(
                     .clone()
                     .unwrap_or_else(|| "tinytop".into());
                 let url = format!("{}/{}", base.trim_end_matches('/'), topic);
-                let _ = client.post(url).body(msg).send().await;
-                sent = true;
+                match client.post(url).body(msg.clone()).send().await {
+                    Ok(resp) if resp.status().is_success() => sent = true,
+                    Ok(resp) => {
+                        tracing::warn!(status = %resp.status(), "ntfy notification rejected")
+                    }
+                    Err(e) => tracing::warn!(error = %e, "ntfy notification failed"),
+                }
             }
             Err(e) => tracing::debug!(error = %e, "failed to build notification http client"),
         }
     }
     if sent {
         notify_state.last_sent = Some(now);
+    } else {
+        tracing::warn!("no notification channel delivered; cooldown not updated");
     }
+}
+
+/// Fusiona una configuración recién recargada con la activa, preservando los campos
+/// que no se pueden aplicar en caliente (`bind`/`port`/`db_path` requieren reinicio)
+/// para evitar un estado dividido entre el listener/pool reales y la config reportada.
+pub fn merge_hot_reload(old: &Config, mut new: Config) -> (Config, Vec<&'static str>) {
+    let mut restart: Vec<&'static str> = Vec::new();
+    if new.bind != old.bind {
+        restart.push("bind");
+        new.bind = old.bind.clone();
+    }
+    if new.port != old.port {
+        restart.push("port");
+        new.port = old.port;
+    }
+    if new.db_path != old.db_path {
+        restart.push("db_path");
+        new.db_path = old.db_path.clone();
+    }
+    (new, restart)
 }
 
 pub async fn config_reload_loop(
@@ -477,29 +515,20 @@ pub async fn config_reload_loop(
                     match Config::load_with_path(path) {
                         Ok(newc) => {
                             let (msg, changed_restart_fields) = {
+                                let old = cfg_shared.read().await.clone();
+                                let (merged, restart) = merge_hot_reload(&old, newc);
+                                let changed = !restart.is_empty();
                                 let mut shared = cfg_shared.write().await;
-                                let mut non_reloadable = Vec::new();
-                                if newc.bind != shared.bind {
-                                    non_reloadable.push("bind");
-                                }
-                                if newc.port != shared.port {
-                                    non_reloadable.push("port");
-                                }
-                                if newc.db_path != shared.db_path {
-                                    non_reloadable.push("db_path");
-                                }
-                                *shared = newc;
-                                if non_reloadable.is_empty() {
-                                    ("config reloaded via SIGHUP".to_string(), false)
+                                *shared = merged;
+                                let msg = if restart.is_empty() {
+                                    "config reloaded via SIGHUP".to_string()
                                 } else {
-                                    (
-                                        format!(
-                                            "config reloaded via SIGHUP (restart required for: {})",
-                                            non_reloadable.join(", ")
-                                        ),
-                                        true,
+                                    format!(
+                                        "config reloaded via SIGHUP; los cambios en {} no se aplican en caliente (requieren reinicio); se conservan los valores previos",
+                                        restart.join(", ")
                                     )
-                                }
+                                };
+                                (msg, changed)
                             };
                             let _ = db
                                 .insert_event(
@@ -773,5 +802,27 @@ mod tests {
 
         cfg.notifications.cooldown_secs = 0;
         assert!(notification_cooldown_allows(&cfg, &st, now));
+    }
+
+    #[test]
+    fn hot_reload_preserves_restart_fields_and_applies_the_rest() {
+        let old = base_cfg();
+        let mut new = old.clone();
+        new.port = 9999; // no recargable en caliente
+        new.bind = "127.0.0.1".into(); // no recargable
+        new.db_path = "/tmp/other.db".into(); // no recargable
+        new.interval_seconds = 42; // recargable
+        new.request_timeout_secs = 9; // recargable
+
+        let (merged, restart) = merge_hot_reload(&old, new);
+
+        assert_eq!(merged.port, old.port);
+        assert_eq!(merged.bind, old.bind);
+        assert_eq!(merged.db_path, old.db_path);
+        assert_eq!(merged.interval_seconds, 42);
+        assert_eq!(merged.request_timeout_secs, 9);
+        assert!(restart.contains(&"port"));
+        assert!(restart.contains(&"bind"));
+        assert!(restart.contains(&"db_path"));
     }
 }

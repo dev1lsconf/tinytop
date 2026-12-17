@@ -1,13 +1,14 @@
 use axum::{
     Json, Router,
-    extract::{Query, Request, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    extract::{ConnectInfo, Query, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::get,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::net::SocketAddr;
 
 use crate::web::AppState;
 
@@ -71,11 +72,8 @@ async fn security_headers(req: Request, next: Next) -> Response {
     res
 }
 
-async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let cfg = state.cfg.read().await.clone();
-    let path = req.uri().path().to_string();
-    let required = cfg
-        .auth
+fn auth_is_required(cfg: &crate::config::Config) -> bool {
+    cfg.auth
         .as_ref()
         .and_then(|a| a.token.as_ref())
         .map(|t| !t.is_empty())
@@ -84,7 +82,18 @@ async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next
             .auth
             .as_ref()
             .map(|a| a.basic_user.is_some() && a.basic_password.is_some())
-            .unwrap_or(false);
+            .unwrap_or(false)
+}
+
+async fn auth_middleware(
+    State(state): State<AppState>,
+    connect: Option<ConnectInfo<SocketAddr>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let cfg = state.cfg.read().await.clone();
+    let path = req.uri().path().to_string();
+    let required = auth_is_required(&cfg);
     if !required {
         return next.run(req).await;
     }
@@ -105,6 +114,21 @@ async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next
     let headers = req.headers();
     if is_authorized(headers, req.uri().query(), &cfg) {
         return next.run(req).await;
+    }
+    let peer = connect.map(|ConnectInfo(addr)| addr.ip());
+    let key = format!(
+        "authfail:{}",
+        crate::web::rate_limit::client_key(peer, headers)
+    );
+    if !state.auth_fail_limiter.allow(&key) {
+        let mut res = api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "too many failed authentication attempts; retry later",
+        );
+        res.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+        return res;
     }
     let mut res = api_error(
         StatusCode::UNAUTHORIZED,
@@ -198,7 +222,7 @@ async fn serve_chart_js() -> impl IntoResponse {
     )
 }
 
-async fn health(State(state): State<AppState>) -> impl IntoResponse {
+async fn health(State(state): State<AppState>, headers: HeaderMap, uri: Uri) -> impl IntoResponse {
     let runtime = state.runtime.read().await.clone();
     let db_ok = state.db.ping().await.is_ok();
     let shutting_down = state.is_shutting_down();
@@ -215,12 +239,17 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    (
-        http,
-        Json(
-            json!({"status":status,"ready":ready,"version":env!("CARGO_PKG_VERSION"),"db":{"ok":db_ok},"shutting_down":shutting_down,"runtime":runtime}),
-        ),
-    )
+
+    // Con auth habilitada, una petición anónima solo llega aquí cuando health está exento.
+    // En ese caso no exponemos `runtime` (db_path, errores, conteos): payload de sondeo mínimo.
+    let cfg = state.cfg.read().await.clone();
+    let expose_full = !auth_is_required(&cfg) || is_authorized(&headers, uri.query(), &cfg);
+    let body = if expose_full {
+        json!({"status":status,"ready":ready,"version":env!("CARGO_PKG_VERSION"),"db":{"ok":db_ok},"shutting_down":shutting_down,"runtime":runtime})
+    } else {
+        json!({"status":status,"ready":ready,"version":env!("CARGO_PKG_VERSION"),"db":{"ok":db_ok},"shutting_down":shutting_down})
+    };
+    (http, Json(body))
 }
 
 async fn latest(State(state): State<AppState>) -> impl IntoResponse {
