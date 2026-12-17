@@ -68,9 +68,12 @@ struct AppData {
 struct UiState {
     view: View,
     target_idx: usize,
+    alert_idx: usize,
+    event_idx: usize,
     range_hours: i64,
     paused: bool,
     show_help: bool,
+    show_detail: bool,
 }
 
 async fn load_data(
@@ -139,9 +142,12 @@ async fn run_app(
     let mut ui = UiState {
         view: View::System,
         target_idx: 0,
+        alert_idx: 0,
+        event_idx: 0,
         range_hours: 24,
         paused: false,
         show_help: false,
+        show_detail: false,
     };
     let mut data = load_data(&db, &cfg_snap, &runtime, &ui).await;
     let tick_rate = Duration::from_secs(1);
@@ -156,9 +162,9 @@ async fn run_app(
             && key.kind == KeyEventKind::Press
         {
             match key.code {
-                // Modal de ayuda abierto: captura todas las teclas; solo se cierra con teclas de cierre.
-                code if ui.show_help => {
-                    if matches!(
+                // Modal (ayuda o detalle) abierto: captura teclas; q/Esc/Enter/Espacio lo cierran, no la app.
+                code if ui.show_help || ui.show_detail => {
+                    let close_help = matches!(
                         code,
                         KeyCode::Char('?')
                             | KeyCode::Char('h')
@@ -166,8 +172,16 @@ async fn run_app(
                             | KeyCode::Char('q')
                             | KeyCode::Enter
                             | KeyCode::Char(' ')
-                    ) {
+                    );
+                    let close_detail = matches!(
+                        code,
+                        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter | KeyCode::Char(' ')
+                    );
+                    if ui.show_help && close_help {
                         ui.show_help = false;
+                    }
+                    if ui.show_detail && close_detail {
+                        ui.show_detail = false;
                     }
                 }
                 KeyCode::Char('q') | KeyCode::Esc => {
@@ -207,16 +221,35 @@ async fn run_app(
                 KeyCode::Char('2') => ui.view = View::Targets,
                 KeyCode::Char('3') => ui.view = View::Alerts,
                 KeyCode::Char('4') => ui.view = View::Events,
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if ui.view == View::Targets && !data.targets.is_empty() {
+                KeyCode::Enter => {
+                    let has_item = match ui.view {
+                        View::Targets => !data.targets.is_empty(),
+                        View::Alerts => !data.alerts.is_empty(),
+                        View::Events => !data.events.is_empty(),
+                        View::System => false,
+                    };
+                    if has_item {
+                        ui.show_detail = true;
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') => match ui.view {
+                    View::Targets if !data.targets.is_empty() => {
                         ui.target_idx = (ui.target_idx + 1).min(data.targets.len() - 1);
                     }
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if ui.view == View::Targets && ui.target_idx > 0 {
-                        ui.target_idx -= 1;
+                    View::Alerts if !data.alerts.is_empty() => {
+                        ui.alert_idx = (ui.alert_idx + 1).min(data.alerts.len() - 1);
                     }
-                }
+                    View::Events if !data.events.is_empty() => {
+                        ui.event_idx = (ui.event_idx + 1).min(data.events.len() - 1);
+                    }
+                    _ => {}
+                },
+                KeyCode::Up | KeyCode::Char('k') => match ui.view {
+                    View::Targets => ui.target_idx = ui.target_idx.saturating_sub(1),
+                    View::Alerts => ui.alert_idx = ui.alert_idx.saturating_sub(1),
+                    View::Events => ui.event_idx = ui.event_idx.saturating_sub(1),
+                    _ => {}
+                },
                 KeyCode::Char('+') | KeyCode::Char('=') => {
                     ui.range_hours = match ui.range_hours {
                         1 => 6,
@@ -260,6 +293,12 @@ async fn run_app(
                 if ui.target_idx >= data.targets.len() && !data.targets.is_empty() {
                     ui.target_idx = data.targets.len() - 1;
                 }
+                if ui.alert_idx >= data.alerts.len() && !data.alerts.is_empty() {
+                    ui.alert_idx = data.alerts.len() - 1;
+                }
+                if ui.event_idx >= data.events.len() && !data.events.is_empty() {
+                    ui.event_idx = data.events.len() - 1;
+                }
                 data = load_data(&db, &cs, &runtime, &ui).await;
                 cfg_snap = cs;
             }
@@ -285,12 +324,15 @@ fn draw(f: &mut Frame, cfg: &Config, data: &AppData, ui: &UiState) {
     match ui.view {
         View::System => render_system(f, chunks[2], data, ui),
         View::Targets => render_targets(f, chunks[2], data, ui),
-        View::Alerts => render_alerts(f, chunks[2], data),
-        View::Events => render_events(f, chunks[2], data),
+        View::Alerts => render_alerts(f, chunks[2], data, ui),
+        View::Events => render_events(f, chunks[2], data, ui),
     }
     render_footer(f, chunks[3], cfg, data, ui);
     if ui.show_help {
         render_help(f, f.area());
+    }
+    if ui.show_detail {
+        render_detail(f, f.area(), data, ui);
     }
 }
 
@@ -571,22 +613,27 @@ fn render_targets(f: &mut Frame, area: Rect, data: &AppData, ui: &UiState) {
     f.render_widget(table, area);
 }
 
-fn render_alerts(f: &mut Frame, area: Rect, data: &AppData) {
+fn render_alerts(f: &mut Frame, area: Rect, data: &AppData, ui: &UiState) {
     let header = Row::new(vec!["Status", "Sev", "Source", "Message", "Created"])
         .style(Style::default().add_modifier(Modifier::BOLD));
-    let rows = data.alerts.iter().take(200).map(|a| {
+    let rows = data.alerts.iter().take(200).enumerate().map(|(i, a)| {
         let st = match a.status.as_str() {
             "firing" => Style::default().fg(Color::Red),
             "resolved" => Style::default().fg(Color::Green),
             _ => Style::default().fg(Color::Gray),
         };
-        Row::new(vec![
+        let row = Row::new(vec![
             Cell::from(Span::styled(a.status.clone(), st)),
             Cell::from(a.severity.clone()),
             Cell::from(a.source.clone()),
             Cell::from(a.message.clone()),
             Cell::from(a.created_at.clone()),
-        ])
+        ]);
+        if i == ui.alert_idx {
+            row.style(Style::default().bg(Color::DarkGray))
+        } else {
+            row
+        }
     });
     let widths = [
         Constraint::Length(10),
@@ -605,22 +652,27 @@ fn render_alerts(f: &mut Frame, area: Rect, data: &AppData) {
     f.render_widget(table, area);
 }
 
-fn render_events(f: &mut Frame, area: Rect, data: &AppData) {
+fn render_events(f: &mut Frame, area: Rect, data: &AppData, ui: &UiState) {
     let header = Row::new(vec!["Level", "Kind", "Source", "Message", "Time"])
         .style(Style::default().add_modifier(Modifier::BOLD));
-    let rows = data.events.iter().take(200).map(|e| {
+    let rows = data.events.iter().take(200).enumerate().map(|(i, e)| {
         let st = match e.level.as_str() {
             "error" => Style::default().fg(Color::Red),
             "warn" => Style::default().fg(Color::Yellow),
             _ => Style::default().fg(Color::Green),
         };
-        Row::new(vec![
+        let row = Row::new(vec![
             Cell::from(Span::styled(e.level.clone(), st)),
             Cell::from(e.kind.clone()),
             Cell::from(e.source.clone().unwrap_or_else(|| "-".into())),
             Cell::from(e.message.clone()),
             Cell::from(e.timestamp.clone()),
-        ])
+        ]);
+        if i == ui.event_idx {
+            row.style(Style::default().bg(Color::DarkGray))
+        } else {
+            row
+        }
     });
     let widths = [
         Constraint::Length(7),
@@ -801,6 +853,113 @@ fn render_help(f: &mut Frame, area: Rect) {
                 .borders(Borders::ALL)
                 .title(" Ayuda TinyTop "),
         )
+        .wrap(Wrap { trim: true });
+    f.render_widget(paragraph, popup);
+}
+
+fn render_detail(f: &mut Frame, area: Rect, data: &AppData, ui: &UiState) {
+    let popup = centered_rect(72, 82, area);
+    f.render_widget(Clear, popup);
+
+    let mut lines: Vec<Line> = Vec::new();
+    let mut title = " Detalle ";
+
+    match ui.view {
+        View::Targets => {
+            title = " Detalle — Target ";
+            if let Some(t) = data.targets.get(ui.target_idx) {
+                let lat = t
+                    .latency_ms
+                    .map(|v| format!("{v:.1} ms"))
+                    .unwrap_or_else(|| "-".to_string());
+                let req = t
+                    .http_requests
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "-".to_string());
+                let cert = t
+                    .cert_days_left
+                    .map(|v| format!("{v} d"))
+                    .unwrap_or_else(|| "-".to_string());
+                let kind = t.check_type.as_deref().unwrap_or(&t.kind);
+                lines.extend([
+                    Line::from(format!("Nombre:      {}", t.target)),
+                    Line::from(format!("Tipo:        {kind}")),
+                    Line::from(format!("Estado:      {}", t.status)),
+                    Line::from(format!("URL:         {}", t.url)),
+                    Line::from(format!("Latencia:    {lat}")),
+                    Line::from(format!("Requests:    {req}")),
+                    Line::from(format!("Cert days:   {cert}")),
+                    Line::from(format!("Actualizado: {}", t.timestamp)),
+                    Line::from(""),
+                    Line::from("Detalle:"),
+                    Line::from(t.detail.clone().unwrap_or_else(|| "-".to_string())),
+                ]);
+            } else {
+                lines.push(Line::from("Sin target seleccionado."));
+            }
+        }
+        View::Alerts => {
+            title = " Detalle — Alerta ";
+            if let Some(a) = data.alerts.get(ui.alert_idx) {
+                let val = a
+                    .value
+                    .map(|v| format!("{v:.2}"))
+                    .unwrap_or_else(|| "-".to_string());
+                let th = a
+                    .threshold
+                    .map(|v| format!("{v:.2}"))
+                    .unwrap_or_else(|| "-".to_string());
+                lines.extend([
+                    Line::from(format!("Estado:     {}", a.status)),
+                    Line::from(format!("Severidad:  {}", a.severity)),
+                    Line::from(format!("Origen:     {}", a.source)),
+                    Line::from(format!("Nombre:     {}", a.name)),
+                    Line::from(format!("Creada:     {}", a.created_at)),
+                    Line::from(format!(
+                        "Resuelta:   {}",
+                        a.resolved_at.as_deref().unwrap_or("-")
+                    )),
+                    Line::from(format!("Valor:      {val}")),
+                    Line::from(format!("Umbral:     {th}")),
+                    Line::from(""),
+                    Line::from("Mensaje:"),
+                    Line::from(a.message.clone()),
+                ]);
+            } else {
+                lines.push(Line::from("Sin alerta seleccionada."));
+            }
+        }
+        View::Events => {
+            title = " Detalle — Evento ";
+            if let Some(e) = data.events.get(ui.event_idx) {
+                lines.extend([
+                    Line::from(format!("Nivel:   {}", e.level)),
+                    Line::from(format!("Tipo:    {}", e.kind)),
+                    Line::from(format!("Origen:  {}", e.source.as_deref().unwrap_or("-"))),
+                    Line::from(format!("Fecha:   {}", e.timestamp)),
+                    Line::from(""),
+                    Line::from("Mensaje:"),
+                    Line::from(e.message.clone()),
+                    Line::from(""),
+                    Line::from("Detalle:"),
+                    Line::from(e.detail.clone().unwrap_or_else(|| "-".to_string())),
+                ]);
+            } else {
+                lines.push(Line::from("Sin evento seleccionado."));
+            }
+        }
+        View::System => {
+            lines.push(Line::from(
+                "La vista System no tiene detalle seleccionable.",
+            ));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from("Esc / q / Enter / Espacio cierran."));
+
+    let paragraph = Paragraph::new(lines)
+        .block(Block::default().borders(Borders::ALL).title(title))
         .wrap(Wrap { trim: true });
     f.render_widget(paragraph, popup);
 }
