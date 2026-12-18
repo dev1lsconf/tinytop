@@ -836,16 +836,17 @@ fn render_help(f: &mut Frame, area: Rect) {
     let lines = vec![
         Line::from("Atajos de teclado"),
         Line::from(""),
-        Line::from("  q / Esc / Ctrl+c    Salir"),
+        Line::from("  q / Esc / Ctrl+c    Salir (o cerrar el modal abierto)"),
         Line::from("  Tab / Shift+Tab     Vista siguiente / anterior"),
         Line::from("  1 - 4               System / Targets / Alerts / Events"),
-        Line::from("  j,k o Up,Down       Mover seleccion en Targets"),
+        Line::from("  j,k o Up,Down       Mover seleccion en Targets/Alertas/Eventos"),
+        Line::from("  Enter               Ver detalle del elemento seleccionado"),
         Line::from("  r                   Refrescar datos ahora"),
         Line::from("  + / -               Rango de historial (1h .. 168h)"),
         Line::from("  p                   Pausar / reanudar el auto-refresco"),
         Line::from("  ? o h               Mostrar / ocultar esta ayuda"),
         Line::from(""),
-        Line::from("  Con la ayuda abierta: ? , h , Esc , q , Enter o Espacio la cierran."),
+        Line::from("  Con un modal abierto: Esc , q , Enter o Espacio lo cierran."),
     ];
     let paragraph = Paragraph::new(lines)
         .block(
