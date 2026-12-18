@@ -842,6 +842,8 @@ async fn api_targets_summary_aggregates_window() {
     assert_eq!(s["current_status"], "up");
     assert!(s["latency_avg_ms"].as_f64().is_some());
     assert!(s["latency_max_ms"].as_f64().is_some());
+    assert!((s["latency_p50_ms"].as_f64().unwrap() - 12.0).abs() < 1e-9);
+    assert!((s["latency_p95_ms"].as_f64().unwrap() - 12.0).abs() < 1e-9);
     // seeded_app dispara una alerta de sistema (source "system"), no de target:t1.
     assert_eq!(s["firing_alerts"], 0);
 }

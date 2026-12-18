@@ -455,6 +455,24 @@ impl Database {
         Ok(rows)
     }
 
+    pub async fn target_latencies(
+        &self,
+        target: &str,
+        range_hours: i64,
+    ) -> anyhow::Result<Vec<f64>> {
+        let cutoff = crate::rfc3339_hours_ago(range_hours);
+        let vals: Vec<Option<f64>> = sqlx::query_scalar(
+            "SELECT latency_ms FROM target_metrics \
+             WHERE target = ? AND timestamp >= ? AND latency_ms IS NOT NULL \
+             ORDER BY latency_ms ASC",
+        )
+        .bind(target)
+        .bind(cutoff)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(vals.into_iter().flatten().collect())
+    }
+
     pub async fn latest_target(&self, target: &str) -> anyhow::Result<Option<TargetMetric>> {
         let row = sqlx::query_as::<_, TargetMetric>(
             "SELECT id, timestamp, target, kind, url, status, latency_ms, http_requests, detail, cert_days_left, check_type

@@ -268,6 +268,16 @@ async fn health(State(state): State<AppState>, headers: HeaderMap, uri: Uri) -> 
     (http, Json(body))
 }
 
+/// Percentil de rango/índice más cercano sobre una serie ya ordenada (nearest-rank aproximado).
+fn percentile(sorted: &[f64], pct: f64) -> Option<f64> {
+    if sorted.is_empty() {
+        return None;
+    }
+    let n = sorted.len();
+    let idx = (((pct / 100.0) * (n.saturating_sub(1)) as f64).round() as usize).min(n - 1);
+    Some(sorted[idx])
+}
+
 #[derive(Deserialize)]
 struct SummaryParams {
     range: Option<i64>,
@@ -312,6 +322,14 @@ async fn targets_summary(
             .filter(|a| a.source == format!("target:{name}"))
             .count() as i64;
 
+        let latencies = state
+            .db
+            .target_latencies(&name, range)
+            .await
+            .unwrap_or_default();
+        let p50 = percentile(&latencies, 50.0).map(|v| (v * 100.0).round() / 100.0);
+        let p95 = percentile(&latencies, 95.0).map(|v| (v * 100.0).round() / 100.0);
+
         let (total, ok, failed, ratio, lavg, lmax, lmin, last_ts) = match by_name.remove(&name) {
             Some(r) => (
                 r.total_checks,
@@ -336,6 +354,8 @@ async fn targets_summary(
             "latency_avg_ms": lavg,
             "latency_max_ms": lmax,
             "latency_min_ms": lmin,
+            "latency_p50_ms": p50,
+            "latency_p95_ms": p95,
             "last_timestamp": last_ts,
             "current_status": current_status,
             "firing_alerts": firing_alerts,
