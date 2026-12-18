@@ -34,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/metrics/latest", get(latest))
         .route("/api/metrics/history", get(history))
+        .route("/api/targets/summary", get(targets_summary))
         .route("/api/config", get(get_config))
         .route("/api/alerts", get(list_alerts))
         .route("/api/events", get(list_events))
@@ -265,6 +266,87 @@ async fn health(State(state): State<AppState>, headers: HeaderMap, uri: Uri) -> 
         json!({"status":status,"ready":ready,"version":env!("CARGO_PKG_VERSION"),"db":{"ok":db_ok},"shutting_down":shutting_down})
     };
     (http, Json(body))
+}
+
+#[derive(Deserialize)]
+struct SummaryParams {
+    range: Option<i64>,
+}
+
+async fn targets_summary(
+    State(state): State<AppState>,
+    Query(params): Query<SummaryParams>,
+) -> impl IntoResponse {
+    let cfg = state.cfg.read().await.clone();
+    let max_range = cfg.max_history_hours.max(1).min(cfg.retention_hours as i64);
+    let range = params.range.unwrap_or(24).clamp(1, max_range);
+
+    let rows = match state.db.target_summaries(range).await {
+        Ok(r) => r,
+        Err(e) => {
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                &e.to_string(),
+            );
+        }
+    };
+    let mut by_name: std::collections::HashMap<String, &crate::db::TargetSummaryRow> =
+        rows.iter().map(|r| (r.target.clone(), r)).collect();
+
+    let firing = state
+        .db
+        .list_alerts(Some("firing"), 1000)
+        .await
+        .unwrap_or_default();
+
+    let mut summaries = Vec::with_capacity(cfg.targets.len());
+    for t in &cfg.targets {
+        let name = t.name.clone();
+        let current_status = match state.db.latest_target(&name).await {
+            Ok(Some(m)) => m.status,
+            _ => "unknown".to_string(),
+        };
+        let firing_alerts = firing
+            .iter()
+            .filter(|a| a.source == format!("target:{name}"))
+            .count() as i64;
+
+        let (total, ok, failed, ratio, lavg, lmax, lmin, last_ts) = match by_name.remove(&name) {
+            Some(r) => (
+                r.total_checks,
+                r.ok_checks,
+                r.failed_checks,
+                r.up_ratio,
+                r.latency_avg_ms,
+                r.latency_max_ms,
+                r.latency_min_ms,
+                r.last_timestamp.clone(),
+            ),
+            None => (0, 0, 0, 0.0, None, None, None, None),
+        };
+
+        summaries.push(json!({
+            "target": name,
+            "range_hours": range,
+            "total_checks": total,
+            "ok_checks": ok,
+            "failed_checks": failed,
+            "uptime_percent": (ratio * 10_000.0).round() / 100.0,
+            "latency_avg_ms": lavg,
+            "latency_max_ms": lmax,
+            "latency_min_ms": lmin,
+            "last_timestamp": last_ts,
+            "current_status": current_status,
+            "firing_alerts": firing_alerts,
+        }));
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({"range_hours": range, "summaries": summaries})),
+    )
+        .into_response()
 }
 
 async fn latest(State(state): State<AppState>) -> impl IntoResponse {

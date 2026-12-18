@@ -809,3 +809,39 @@ async fn api_target_history_points() {
     assert!(pts[0]["up_ratio"].is_number());
     assert!(v["bucket_seconds"].is_null());
 }
+
+#[tokio::test]
+async fn api_targets_summary_aggregates_window() {
+    let (app, _dir) = seeded_app().await;
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/targets/summary?range=24")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["range_hours"], 24);
+
+    let sums = v["summaries"].as_array().unwrap();
+    assert_eq!(sums.len(), 1);
+    let s = &sums[0];
+    assert_eq!(s["target"], "t1");
+    assert!(s["total_checks"].as_i64().unwrap() >= 1);
+    assert!(s["ok_checks"].as_i64().unwrap() >= 1);
+    assert_eq!(s["failed_checks"], 0);
+    let up = s["uptime_percent"].as_f64().unwrap();
+    assert!((up - 100.0).abs() < 1e-9, "uptime_percent={up} summary={s}");
+    assert_eq!(s["current_status"], "up");
+    assert!(s["latency_avg_ms"].as_f64().is_some());
+    assert!(s["latency_max_ms"].as_f64().is_some());
+    // seeded_app dispara una alerta de sistema (source "system"), no de target:t1.
+    assert_eq!(s["firing_alerts"], 0);
+}

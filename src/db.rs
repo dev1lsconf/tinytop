@@ -128,6 +128,19 @@ pub struct TargetHistoryPoint {
     pub check_type: Option<String>,
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct TargetSummaryRow {
+    pub target: String,
+    pub total_checks: i64,
+    pub ok_checks: i64,
+    pub failed_checks: i64,
+    pub up_ratio: f64,
+    pub latency_avg_ms: Option<f64>,
+    pub latency_max_ms: Option<f64>,
+    pub latency_min_ms: Option<f64>,
+    pub last_timestamp: Option<String>,
+}
+
 impl Database {
     pub async fn open(path: &str) -> anyhow::Result<Self> {
         if let Some(parent) = Path::new(path).parent()
@@ -409,6 +422,32 @@ impl Database {
                     load1, load5, load15, swap_used_mb, swap_total_mb, swap_used_percent,
                     uptime_seconds, top_processes
              FROM system_metrics WHERE timestamp >= ? ORDER BY id ASC",
+        )
+        .bind(cutoff)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn target_summaries(
+        &self,
+        range_hours: i64,
+    ) -> anyhow::Result<Vec<TargetSummaryRow>> {
+        let cutoff = crate::rfc3339_hours_ago(range_hours);
+        let rows = sqlx::query_as::<_, TargetSummaryRow>(
+            "SELECT target,
+                    COUNT(*) AS total_checks,
+                    COALESCE(SUM(CASE WHEN status IN ('up','ok') THEN 1 ELSE 0 END), 0) AS ok_checks,
+                    COALESCE(SUM(CASE WHEN status IN ('down','error') THEN 1 ELSE 0 END), 0) AS failed_checks,
+                    COALESCE(AVG(CASE WHEN status IN ('up','ok') THEN 1.0 ELSE 0.0 END), 0.0) AS up_ratio,
+                    AVG(latency_ms) AS latency_avg_ms,
+                    MAX(latency_ms) AS latency_max_ms,
+                    MIN(latency_ms) AS latency_min_ms,
+                    MAX(timestamp) AS last_timestamp
+             FROM target_metrics
+             WHERE timestamp >= ?
+             GROUP BY target
+             ORDER BY target ASC",
         )
         .bind(cutoff)
         .fetch_all(&self.pool)
