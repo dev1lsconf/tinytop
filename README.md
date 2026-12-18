@@ -78,6 +78,7 @@ kind = "generic"
 - `GET /api/health` — estado/readiness (`db.ok`, `runtime`, última colección, errores, versión)
 - `GET /api/metrics/latest` — `{ system, targets }` (métricas extendidas y estado de checks/TLS)
 - `GET /api/metrics/history?range=24&target=system|<name>` — histórico (downsampling/rollups en rangos largos; targets incluyen latencia y `up_ratio`, `cert_days_left` cuando aplica)
+- `GET /api/targets/summary?range=24` — resumen SLO por target: checks totales/ok/fallidos, `uptime_percent`, latencia avg/min/max/`p50`/`p95`, último timestamp, estado actual y alertas `firing`
 - `GET /api/config` — configuración efectiva (valores sensibles redactados)
 - `GET /api/alerts` — incidentes/alertas (`?status=&limit=`)
 - `GET /api/events` — eventos recientes (`?limit=`)

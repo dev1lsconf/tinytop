@@ -47,6 +47,7 @@ Sin auth la API/UI quedan abiertas: **usar solo en red confiable o detrás de re
 - `GET /api/health` — estado (db/runtime/versión).
 - `GET /api/metrics/latest` — últimas métricas de sistema y targets.
 - `GET /api/metrics/history?range=<h>&target=<system|nombre>` — histórico (rangos largos usan rollups/downsampling). Para targets incluye latencia, disponibilidad (`up_ratio`) y `cert_days_left` cuando aplica.
+- `GET /api/targets/summary?range=<h>` — resumen SLO por target: checks totales/ok/fallidos, `uptime_percent`, latencia `latency_avg_ms`/`latency_min_ms`/`latency_max_ms`/`latency_p50_ms`/`latency_p95_ms`, `last_timestamp`, `current_status` y `firing_alerts`. Cubre todos los targets configurados (sin datos: ceros y `current_status=unknown`).
 - `GET /api/config` — configuración efectiva (redactada).
 - `GET /api/alerts`, `GET /api/events` — incidentes y eventos.
 - `GET /api/export?target=<...>&format=json|csv&range=<h>` — exportación.
@@ -57,6 +58,7 @@ Ejemplos:
 ```bash
 curl -s http://localhost:9090/api/health
 curl -s "http://localhost:9090/api/metrics/history?range=24&target=system"
+curl -s "http://localhost:9090/api/targets/summary?range=24"
 curl -s "http://localhost:9090/api/export?target=system&format=csv&range=24" -o system.csv
 curl -s http://localhost:9090/metrics
 ```
